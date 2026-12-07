@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block titulo %}Início{% endblock %}
+{% block conteudo %}
+{% include "_loja.html" %}
+
+<!-- Ingredientes em falta agora -->
+<section class="bg-white rounded-2xl shadow p-4 mb-5 border-l-8 {{ 'border-red-500' if em_falta else 'border-green-500' }}">
+  <h2 class="font-bold text-marca mb-2">Ingredientes em falta agora</h2>
+  {% if em_falta %}
+    <div class="flex flex-wrap gap-2">
+      {% for i in em_falta %}
+      <form method="post" action="{{ url_for('ingrediente_estoque', ingrediente_id=i.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="disponivel" value="1">
+        <input type="hidden" name="voltar" value="{{ pagina_atual }}">
+        <span class="inline-flex items-center gap-2 bg-red-100 text-red-800 rounded-full pl-3 pr-1 py-1 text-sm">
+          {{ i.nome }}
+          <button class="bg-green-600 text-white text-xs font-semibold rounded-full px-2 py-1">Voltou ao estoque</button>
+        </span>
+      </form>
+      {% endfor %}
+    </div>
+  {% else %}
+    <p class="text-sm text-green-700">Tudo em estoque ✅</p>
+  {% endif %}
+</section>
+
+<h2 class="font-bold text-marca text-lg mb-3">Categorias do cardápio</h2>
+<div class="grid gap-3 sm:grid-cols-2 md:grid-cols-3">
+  {% for c in categorias %}
+  <a href="{{ url_for('categoria', categoria_id=c.id) }}"
+     class="bg-white rounded-2xl shadow p-4 hover:shadow-md hover:-translate-y-0.5 transition border-b-4 border-ouro">
+    <p class="text-4xl">{{ c.emoji }}</p>
+    <p class="font-bold text-marca text-lg mt-1">{{ c.nome }}</p>
+    <p class="text-sm text-gray-500">{{ c.total }} produto(s)</p>
+    {% if c.indisponiveis %}
+      <p class="text-xs font-semibold text-red-700 mt-1">⚠ {{ c.indisponiveis }} indisponível(is)</p>
+    {% endif %}
+  </a>
+  {% endfor %}
+</div>
+{% endblock %}

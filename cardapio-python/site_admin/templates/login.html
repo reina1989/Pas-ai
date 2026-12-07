@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block titulo %}Entrar{% endblock %}
+{% block conteudo %}
+<div class="min-h-[75vh] flex items-center justify-center">
+  <form method="post" class="bg-white rounded-3xl shadow-lg border-t-8 border-ouro p-6 w-full max-w-sm space-y-3">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <img src="{{ url_for('static', filename='logo.png') }}" alt="Pasçaí" class="mx-auto h-32 w-32 rounded-full">
+    <h2 class="text-xl font-bold text-center text-marca">Painel da Loja</h2>
+    <label class="block text-sm font-semibold">E-mail
+      <input name="email" type="email" required autofocus class="mt-1 w-full border rounded-lg px-3 py-2 font-normal focus:outline-none focus:ring-2 focus:ring-ouro"></label>
+    <label class="block text-sm font-semibold">Senha
+      <input name="senha" type="password" required class="mt-1 w-full border rounded-lg px-3 py-2 font-normal focus:outline-none focus:ring-2 focus:ring-ouro"></label>
+    <button class="w-full bg-marca hover:bg-marca-escuro text-white font-semibold py-3 rounded-xl">Entrar</button>
+  </form>
+</div>
+{% endblock %}

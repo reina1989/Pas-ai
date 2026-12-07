@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block titulo %}Painel{% endblock %} · Pasçaí</title>
+  <link rel="icon" href="{{ url_for('static', filename='logo.png') }}">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    /* Cores da marca Pasçaí, tiradas do logo:
+       roxo #46275A · amarelo #F9BF42 · creme #FCFCEC */
+    tailwind.config = {
+      theme: { extend: { colors: {
+        marca: { DEFAULT: '#46275A', escuro: '#341C44', claro: '#EFE8F4' },
+        ouro:  { DEFAULT: '#F9BF42', escuro: '#E3A61F', claro: '#FEF3D6' },
+        creme: '#FCFCEC'
+      } } }
+    }
+  </script>
+</head>
+<body class="bg-creme text-gray-800">
+
+  {% if email_admin %}
+  <header class="bg-marca text-white border-b-4 border-ouro shadow">
+    <div class="max-w-5xl mx-auto px-4 py-2 flex items-center justify-between gap-3 flex-wrap">
+      <a href="{{ url_for('painel') }}" class="flex items-center gap-3">
+        <img src="{{ url_for('static', filename='logo.png') }}" alt="Pasçaí" class="h-12 w-12 rounded-full bg-creme">
+        <span class="leading-tight">
+          <strong class="text-ouro text-lg">Pasçaí</strong><br>
+          <span class="text-xs text-marca-claro">Painel de gestão do cardápio</span>
+        </span>
+      </a>
+      <nav class="flex items-center gap-4 text-sm font-semibold">
+        <a href="{{ url_for('painel') }}" class="hover:text-ouro">🏠 Início</a>
+        <a href="{{ url_for('ingredientes') }}" class="hover:text-ouro">🧂 Todos os ingredientes</a>
+        <form method="post" action="{{ url_for('logout') }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <button class="underline hover:text-ouro">Sair</button>
+        </form>
+      </nav>
+    </div>
+  </header>
+  {% endif %}
+
+  <main class="max-w-5xl mx-auto p-4">
+    {% with mensagens = get_flashed_messages(with_categories=true) %}
+      {% for categoria_msg, texto in mensagens %}
+        <p class="mb-3 rounded-lg px-3 py-2 text-sm font-medium {{ 'bg-green-100 text-green-800' if categoria_msg == 'ok' else 'bg-red-100 text-red-800' }}">{{ texto }}</p>
+      {% endfor %}
+    {% endwith %}
+    {% block conteudo %}{% endblock %}
+  </main>
+</body>
+</html>

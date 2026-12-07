@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block titulo %}Ingredientes{% endblock %}
+{% block conteudo %}
+<h2 class="text-xl font-bold text-marca mb-2">Todos os ingredientes</h2>
+<p class="text-sm text-gray-600 mb-3">Marcar um ingrediente como <strong>Em falta</strong> deixa indisponíveis, no site do cliente, os produtos em que ele é <strong>principal</strong>, e esconde-o da lista de adicionais.</p>
+
+<form method="post" action="{{ url_for('ingrediente_novo') }}" class="bg-white rounded-2xl shadow p-4 grid gap-2 sm:grid-cols-4 mb-4">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <input name="nome" required maxlength="80" placeholder="Nome (ex.: Nutella)" class="border rounded-lg px-3 py-2 sm:col-span-2">
+  <input name="preco_adicional" inputmode="decimal" placeholder="Preço como adicional (ex.: 3,50)" class="border rounded-lg px-3 py-2">
+  <button class="bg-ouro hover:bg-ouro-escuro text-marca font-bold rounded-xl py-2">Adicionar</button>
+</form>
+
+<div class="space-y-2">
+  {% for i in ingredientes %}
+  <div class="bg-white rounded-xl shadow p-3 flex items-center gap-2 flex-wrap {{ '' if i.disponivel else 'border-l-8 border-red-500' }}">
+    <form method="post" action="{{ url_for('ingrediente_editar', ingrediente_id=i.id) }}" class="flex items-center gap-2 flex-1 min-w-[16rem]">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input name="nome" required maxlength="80" value="{{ i.nome }}" class="flex-1 min-w-0 border rounded-lg px-2 py-1 text-sm {{ '' if i.disponivel else 'line-through text-gray-400' }}">
+      <input name="preco_adicional" inputmode="decimal" value="{{ i.preco_adicional|virgula }}" class="w-20 border rounded-lg px-2 py-1 text-sm" title="Preço como adicional (R$)">
+      <button class="text-sm px-3 py-1 rounded-lg bg-marca-claro text-marca font-semibold">Salvar</button>
+    </form>
+    <span class="text-xs text-gray-500">{{ i.usado_em }} produto(s){% if i.principal_em %} · principal em {{ i.principal_em }}{% endif %}</span>
+
+    <form method="post" action="{{ url_for('ingrediente_estoque', ingrediente_id=i.id) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="disponivel" value="{{ '0' if i.disponivel else '1' }}">
+      <button class="text-sm px-3 py-1 rounded-lg font-semibold {{ 'bg-red-100 text-red-700' if i.disponivel else 'bg-green-600 text-white' }}">
+        {{ 'Marcar em falta' if i.disponivel else 'Voltou ao estoque' }}</button>
+    </form>
+    <form method="post" action="{{ url_for('ingrediente_excluir', ingrediente_id=i.id) }}"
+          onsubmit="return confirm(this.dataset.msg)"
+          data-msg="Excluir “{{ i.nome }}”? Ele será desvinculado dos {{ i.usado_em }} produto(s) em que aparece. Para só parar de vender, use Marcar em falta.">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <button class="text-sm px-2 py-1 text-red-600" title="Excluir">🗑</button>
+    </form>
+  </div>
+  {% else %}
+    <p class="text-gray-500">Nenhum ingrediente cadastrado.</p>
+  {% endfor %}
+</div>
+{% endblock %}

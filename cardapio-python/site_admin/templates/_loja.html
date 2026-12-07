@@ -1,0 +1,32 @@
+{# Cartão ABERTO / FECHADO — usado no início e nas páginas de categoria #}
+{% if loja.loja_aberta is none %}
+<section class="rounded-2xl shadow p-4 mb-5 bg-yellow-50 border-l-8 border-yellow-500 text-sm">
+  <strong>Botão aberto/fechado ainda não ativado.</strong>
+  Rode o arquivo <code>atualizacao_loja_aberta_fechada.sql</code> no SQL Editor do Supabase e recarregue esta página.
+</section>
+{% else %}
+<section class="rounded-2xl shadow p-4 mb-5 border-l-8 flex items-center gap-3 flex-wrap
+  {{ 'bg-green-50 border-green-600' if loja.loja_aberta else 'bg-red-50 border-red-600' }}">
+  <div class="flex-1 min-w-[12rem]">
+    <p class="text-lg font-extrabold {{ 'text-green-700' if loja.loja_aberta else 'text-red-700' }}">
+      {{ '🟢 LOJA ABERTA' if loja.loja_aberta else '🔴 LOJA FECHADA' }}</p>
+    <p class="text-xs text-gray-600">
+      {% if loja.loja_aberta %}Os clientes podem fazer pedidos.
+      {% else %}Os clientes veem "Fechado" e não conseguem enviar pedidos.{% if loja.mensagem_fechado %} Mensagem: “{{ loja.mensagem_fechado }}”{% endif %}{% endif %}
+    </p>
+  </div>
+
+  <form method="post" action="{{ url_for('loja_alternar') }}" class="flex items-center gap-2 flex-wrap"
+        {% if loja.loja_aberta %}onsubmit="return confirm('Fechar a loja? Os clientes não poderão enviar pedidos.')"{% endif %}>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="voltar" value="{{ pagina_atual }}">
+    <input type="hidden" name="aberta" value="{{ '0' if loja.loja_aberta else '1' }}">
+    {% if loja.loja_aberta %}
+      <input name="mensagem" maxlength="200" placeholder="Mensagem (opcional): Voltamos amanhã às 18h"
+             class="border rounded-lg px-3 py-2 text-sm w-64 max-w-full focus:outline-none focus:ring-2 focus:ring-ouro">
+    {% endif %}
+    <button class="font-bold text-white px-5 py-2 rounded-xl {{ 'bg-red-600 hover:bg-red-700' if loja.loja_aberta else 'bg-green-600 hover:bg-green-700' }}">
+      {{ 'Fechar loja' if loja.loja_aberta else 'Abrir loja' }}</button>
+  </form>
+</section>
+{% endif %}

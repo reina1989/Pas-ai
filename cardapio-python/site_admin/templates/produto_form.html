@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{% block titulo %}{{ 'Editar produto' if produto else 'Novo produto' }}{% endblock %}
+{% block conteudo %}
+{% set cat_id = produto.categoria_id if produto else categoria_pre %}
+<a href="{{ url_for('categoria', categoria_id=cat_id) if cat_id else url_for('painel') }}" class="text-sm text-marca underline">‹ Voltar à categoria</a>
+<h2 class="text-xl font-bold text-marca my-3">{{ 'Editar produto' if produto else 'Novo produto' }}</h2>
+
+<div class="grid gap-4 md:grid-cols-2">
+
+  <!-- Dados do produto -->
+  <form method="post" enctype="multipart/form-data" class="bg-white rounded-2xl shadow p-4 space-y-3">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label class="block text-sm font-semibold">Nome
+      <input name="nome" required maxlength="120" value="{{ produto.nome if produto else '' }}"
+             class="mt-1 w-full border rounded-lg px-3 py-2 font-normal focus:outline-none focus:ring-2 focus:ring-ouro"></label>
+    <label class="block text-sm font-semibold">Descrição
+      <textarea name="descricao" rows="2" maxlength="300"
+                class="mt-1 w-full border rounded-lg px-3 py-2 font-normal focus:outline-none focus:ring-2 focus:ring-ouro">{{ produto.descricao if produto and produto.descricao else '' }}</textarea></label>
+    <div class="grid grid-cols-2 gap-2">
+      <label class="block text-sm font-semibold">Preço (R$)
+        <input name="preco" required inputmode="decimal" value="{{ produto.preco|virgula if produto else '' }}"
+               class="mt-1 w-full border rounded-lg px-3 py-2 font-normal focus:outline-none focus:ring-2 focus:ring-ouro"></label>
+      <label class="block text-sm font-semibold">Categoria
+        <select name="categoria_id" required class="mt-1 w-full border rounded-lg px-3 py-2 font-normal">
+          {% for c in categorias %}
+            <option value="{{ c.id }}" {{ 'selected' if cat_id == c.id }}>{{ c.emoji }} {{ c.nome }}</option>
+          {% endfor %}
+        </select></label>
+    </div>
+    <label class="block text-sm font-semibold">Ícone (emoji, usado quando não há foto)
+      <input name="emoji" maxlength="8" value="{{ produto.emoji if produto else '🍽️' }}"
+             class="mt-1 w-24 border rounded-lg px-3 py-2 font-normal"></label>
+
+    <div class="text-sm font-semibold">Foto (opcional)
+      {% if produto and produto.imagem_url %}
+        <img src="{{ produto.imagem_url }}" alt="" class="w-24 h-24 rounded-xl object-cover my-2">
+        <label class="flex items-center gap-2 font-normal"><input type="checkbox" name="remover_foto" value="1"> Remover foto atual</label>
+      {% endif %}
+      <input type="file" name="foto" accept="image/*" class="mt-1 w-full font-normal">
+      <p class="font-normal text-xs text-gray-500">JPG, PNG, WEBP ou GIF, até 2 MB.</p>
+    </div>
+
+    <label class="flex items-center gap-2 text-sm font-semibold">
+      <input type="checkbox" name="ativo" value="1" {{ 'checked' if (not produto) or produto.ativo }}> Produto ativo (aparece para venda)</label>
+    <button class="w-full bg-marca hover:bg-marca-escuro text-white font-semibold py-3 rounded-xl">Salvar</button>
+  </form>
+
+  <!-- Ingredientes do produto -->
+  <div class="bg-white rounded-2xl shadow p-4 space-y-3">
+    <h3 class="font-bold text-marca">Ingredientes deste produto</h3>
+    {% if not produto %}
+      <p class="text-sm text-gray-500">Salve o produto primeiro. Depois você poderá vincular os ingredientes e adicionais aqui.</p>
+    {% else %}
+      <ul class="divide-y">
+        {% for v in vinculos %}
+        <li class="py-2 flex items-center justify-between gap-2">
+          <div>
+            <p class="font-semibold text-sm">{{ v.ingredientes.nome }}
+              {% if not v.ingredientes.disponivel %}<span class="text-xs text-red-600">(em falta)</span>{% endif %}</p>
+            <p class="text-xs text-gray-500">
+              {{ {'principal': 'Principal', 'opcional': 'Opcional', 'adicional': 'Adicional'}[v.tipo] }}
+              {% if v.tipo == 'adicional' %}· + {{ v.ingredientes.preco_adicional|brl }}{% endif %}
+            </p>
+          </div>
+          <form method="post" action="{{ url_for('vinculo_remover', produto_id=produto.id, ingrediente_id=v.ingrediente_id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <button class="text-sm text-red-600">Desvincular</button>
+          </form>
+        </li>
+        {% else %}
+          <li class="py-2 text-sm text-gray-400">Nenhum ingrediente vinculado ainda.</li>
+        {% endfor %}
+      </ul>
+
+      <form method="post" action="{{ url_for('vinculo_adicionar', produto_id=produto.id) }}" class="space-y-2 border-t pt-3">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <p class="text-sm font-semibold">Vincular ingrediente</p>
+        <select name="ingrediente_id" required class="w-full border rounded-lg px-3 py-2 text-sm">
+          <option value="">Escolha o ingrediente...</option>
+          {% for i in ingredientes %}<option value="{{ i.id }}">{{ i.nome }}</option>{% endfor %}
+        </select>
+        <select name="tipo" class="w-full border rounded-lg px-3 py-2 text-sm">
+          {% for chave, texto in tipos.items() %}<option value="{{ chave }}">{{ texto }}</option>{% endfor %}
+        </select>
+        <button class="w-full bg-ouro hover:bg-ouro-escuro text-marca font-bold py-2 rounded-xl text-sm">Vincular</button>
+        <p class="text-xs text-gray-500">Dica: se o ingrediente já estiver na lista, vincular de novo apenas troca o tipo. Falta algum ingrediente? Cadastre em "Todos os ingredientes".</p>
+      </form>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

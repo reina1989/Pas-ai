@@ -1,0 +1,125 @@
+{% extends "base.html" %}
+{% block titulo %}Taxas de entrega{% endblock %}
+{% block conteudo %}
+
+<h2 class="text-xl font-bold text-marca mb-1">🛵 Taxas de entrega (motoboy)</h2>
+<p class="text-sm text-gray-600 mb-4">
+  Valor cobrado por bairro. Mude o <strong>nome</strong> ou a <strong>taxa</strong> direto na tabela e clique em
+  <strong>Salvar</strong> na mesma linha. Use <strong>Pausar</strong> quando não estiver entregando em um bairro.
+</p>
+
+{% if bairros is none %}
+<section class="rounded-2xl shadow p-4 bg-yellow-50 border-l-8 border-yellow-500 text-sm">
+  <strong>A tabela de taxas ainda não foi criada.</strong>
+  Rode o arquivo <code>atualizacao_taxas_entrega.sql</code> no SQL Editor do Supabase e recarregue esta página.
+</section>
+{% else %}
+
+<!-- Resumo -->
+<div class="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
+  <div class="bg-white rounded-xl shadow p-3 border-b-4 border-ouro">
+    <p class="text-xs text-gray-500">Bairros cadastrados</p><p class="text-2xl font-bold text-marca">{{ resumo.total }}</p></div>
+  <div class="bg-white rounded-xl shadow p-3 border-b-4 border-ouro">
+    <p class="text-xs text-gray-500">Entregando agora</p><p class="text-2xl font-bold text-green-700">{{ resumo.ativos }}</p></div>
+  <div class="bg-white rounded-xl shadow p-3 border-b-4 border-ouro">
+    <p class="text-xs text-gray-500">Menor taxa</p><p class="text-2xl font-bold text-marca">{{ resumo.menor|brl if resumo.menor is not none else '—' }}</p></div>
+  <div class="bg-white rounded-xl shadow p-3 border-b-4 border-ouro">
+    <p class="text-xs text-gray-500">Maior taxa</p><p class="text-2xl font-bold text-marca">{{ resumo.maior|brl if resumo.maior is not none else '—' }}</p></div>
+</div>
+
+<!-- Novo bairro -->
+<form method="post" action="{{ url_for('entrega_nova') }}" class="bg-ouro-claro rounded-2xl p-4 grid gap-2 sm:grid-cols-4 mb-4">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <input type="hidden" name="voltar" value="{{ pagina_atual }}">
+  <input name="nome" required maxlength="80" placeholder="Novo bairro (ex.: Centro)" class="border rounded-lg px-3 py-2 text-sm sm:col-span-2 focus:outline-none focus:ring-2 focus:ring-ouro">
+  <input name="taxa" required inputmode="decimal" placeholder="Taxa em R$ (ex.: 10,00)" class="border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ouro">
+  <button class="bg-marca hover:bg-marca-escuro text-white font-bold rounded-xl py-2 text-sm">+ Adicionar bairro</button>
+</form>
+
+<!-- Busca -->
+<div class="flex items-center gap-3 mb-2 flex-wrap">
+  <input id="busca" type="search" placeholder="🔎 Buscar bairro..." class="border rounded-lg px-3 py-2 text-sm w-full sm:w-72 focus:outline-none focus:ring-2 focus:ring-ouro">
+  <span id="contagem" class="text-xs text-gray-500"></span>
+</div>
+
+<!-- Tabela -->
+<div class="bg-white rounded-2xl shadow overflow-x-auto">
+  <table class="w-full text-sm">
+    <thead class="bg-marca text-white text-left">
+      <tr>
+        <th class="p-3">Bairro</th>
+        <th class="p-3">Taxa (R$)</th>
+        <th class="p-3">Situação</th>
+        <th class="p-3">Ações</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for b in bairros %}
+      <tr data-bairro="{{ b.nome }}" class="border-t {{ '' if b.ativo else 'bg-gray-50' }}">
+        <td class="p-2">
+          <input form="editar-{{ b.id }}" name="nome" required maxlength="80" value="{{ b.nome }}"
+                 class="w-full min-w-[10rem] border rounded-lg px-2 py-1 {{ '' if b.ativo else 'text-gray-400' }}">
+        </td>
+        <td class="p-2 whitespace-nowrap">
+          <span class="font-semibold">R$</span>
+          <input form="editar-{{ b.id }}" name="taxa" required inputmode="decimal" value="{{ b.taxa|virgula }}"
+                 class="w-20 border rounded-lg px-2 py-1 focus:outline-none focus:ring-2 focus:ring-ouro">
+        </td>
+        <td class="p-2 whitespace-nowrap">
+          {% if b.ativo %}
+            <span class="text-xs font-semibold px-2 py-0.5 rounded-full bg-green-100 text-green-700">Entregando</span>
+          {% else %}
+            <span class="text-xs font-semibold px-2 py-0.5 rounded-full bg-gray-200 text-gray-700">Pausado</span>
+          {% endif %}
+        </td>
+        <td class="p-2 whitespace-nowrap">
+          <!-- Salvar nome e taxa (os campos acima pertencem a este formulário) -->
+          <form id="editar-{{ b.id }}" method="post" action="{{ url_for('entrega_editar', bairro_id=b.id) }}" class="inline">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="voltar" value="{{ pagina_atual }}">
+            <button class="bg-marca hover:bg-marca-escuro text-white text-xs font-semibold px-3 py-1 rounded-lg">Salvar</button>
+          </form>
+          <form method="post" action="{{ url_for('entrega_ativo', bairro_id=b.id) }}" class="inline">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="voltar" value="{{ pagina_atual }}">
+            <input type="hidden" name="ativo" value="{{ '0' if b.ativo else '1' }}">
+            <button class="text-xs px-3 py-1 rounded-lg font-semibold {{ 'bg-yellow-100 text-yellow-800' if b.ativo else 'bg-green-600 text-white' }}">
+              {{ 'Pausar' if b.ativo else 'Reativar' }}</button>
+          </form>
+          <form method="post" action="{{ url_for('entrega_excluir', bairro_id=b.id) }}" class="inline"
+                onsubmit="return confirm(this.dataset.msg)"
+                data-msg="Excluir o bairro “{{ b.nome }}” da tabela? Para só parar de entregar por um tempo, use Pausar.">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="voltar" value="{{ pagina_atual }}">
+            <button class="text-xs px-2 py-1 text-red-600" title="Excluir">🗑</button>
+          </form>
+        </td>
+      </tr>
+      {% else %}
+      <tr><td colspan="4" class="p-4 text-gray-500">Nenhum bairro cadastrado ainda. Use o formulário acima.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+<p id="sem-resultado" class="hidden text-sm text-gray-500 mt-3">Nenhum bairro encontrado com esse nome.</p>
+
+<script>
+  // Busca instantânea (ignora acentos e maiúsculas)
+  const norm = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const linhas = Array.from(document.querySelectorAll('tr[data-bairro]'));
+  const campo = document.getElementById('busca');
+  function filtrar() {
+    const q = norm(campo.value.trim());
+    let visiveis = 0;
+    linhas.forEach((tr) => {
+      const mostra = norm(tr.dataset.bairro).includes(q);
+      tr.classList.toggle('hidden', !mostra);
+      if (mostra) visiveis++;
+    });
+    document.getElementById('contagem').textContent = q ? `${visiveis} de ${linhas.length} bairros` : '';
+    document.getElementById('sem-resultado').classList.toggle('hidden', visiveis > 0 || linhas.length === 0);
+  }
+  campo.addEventListener('input', filtrar);
+</script>
+{% endif %}
+{% endblock %}
