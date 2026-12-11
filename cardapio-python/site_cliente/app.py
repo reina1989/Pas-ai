@@ -129,6 +129,71 @@ def buscar_loja() -> dict:
     return {"aberta": True, "mensagem": None}
 
 
+MODOS_ENTREGA = {"bairro", "gratis", "fixa"}
+
+
+def buscar_entrega() -> dict:
+    """Modo de entrega definido no admin e bairros ativos.
+
+    modo 'bairro': taxa do bairro escolhido; 'gratis': R$ 0;
+    'fixa': valor único de taxa_fixa. As colunas entrega_modo/taxa_fixa já
+    existem no banco real; se faltarem em outro ambiente, vale 'bairro' e a
+    taxa_entrega existente como valor inicial da fixa.
+    """
+    cfg = {}
+    try:
+        linhas = supabase.table("configuracoes").select("*").eq("id", 1).execute().data
+        cfg = linhas[0] if linhas else {}
+    except Exception:
+        pass
+    modo = cfg.get("entrega_modo")
+    fixa = cfg.get("taxa_fixa")
+    if fixa is None:
+        fixa = cfg.get("taxa_entrega") or 0
+    bairros = []
+    try:
+        bairros = (
+            supabase.table("bairros_entrega")
+            .select("id, nome, taxa")
+            .eq("ativo", True)
+            .order("nome")
+            .execute()
+            .data
+        )
+    except Exception:
+        pass
+    return {
+        "modo": modo if modo in MODOS_ENTREGA else "bairro",
+        "taxa_fixa": float(fixa),
+        "bairros": [
+            {"id": b["id"], "nome": b["nome"], "taxa": float(b["taxa"])} for b in bairros
+        ],
+    }
+
+
+def calcular_taxa(entrega: dict, tipo: str, bairro_id, bairro_nome):
+    """Taxa de entrega conforme o modo. Devolve (taxa, nome_do_bairro).
+
+    Lança ValueError com mensagem para o cliente quando, no modo
+    'bairro', nenhum bairro válido foi informado.
+    """
+    if tipo == "retirada" or entrega["modo"] == "gratis":
+        return Decimal("0"), None
+    if entrega["modo"] == "fixa":
+        return Decimal(str(entrega["taxa_fixa"])), None
+    escolhido = None
+    for b in entrega["bairros"]:
+        if bairro_id is not None and str(b["id"]) == str(bairro_id):
+            escolhido = b
+            break
+        if bairro_nome and b["nome"].strip().lower() == str(bairro_nome).strip().lower():
+            escolhido = b
+            break
+    if escolhido is None:
+        raise ValueError("Selecione o bairro de entrega.")
+    return Decimal(str(escolhido["taxa"])), escolhido["nome"]
+
+
 def buscar_cardapio():
     """Busca categorias, produtos (já com disponibilidade) e adicionais."""
     categorias = (
@@ -173,7 +238,14 @@ def api_cardapio():
         categorias, produtos = buscar_cardapio()
     except Exception:
         return jsonify({"erro": "Não foi possível carregar o cardápio agora."}), 503
-    resposta = jsonify({"categorias": categorias, "produtos": produtos, "loja": buscar_loja()})
+    resposta = jsonify(
+        {
+            "categorias": categorias,
+            "produtos": produtos,
+            "loja": buscar_loja(),
+            "entrega": buscar_entrega(),
+        }
+    )
     resposta.headers["Cache-Control"] = "no-store"  # sempre dados frescos
     return resposta
 
@@ -185,9 +257,14 @@ def api_pedido():
     link do WhatsApp. Assim ninguém consegue "inventar" um preço.
 
     Formato esperado:
-      {"cliente": {"nome":..., "endereco":..., "pagamento":..., "obs":...},
+      {"cliente": {"nome":..., "endereco":..., "pagamento":..., "obs":...,
+                   "tipo": "entrega"|"retirada", "bairro_id": 1},
        "itens": [{"produto_id": 1, "quantidade": 2,
                   "adicionais_ids": [5, 7], "obs": "sem cebola"}]}
+
+    A taxa de entrega é calculada aqui, conforme o modo definido no
+    admin (por bairro, grátis ou fixa). Nos modos grátis/fixa e na
+    retirada, não é preciso informar bairro.
     """
     dados = request.get_json(silent=True) or {}
     itens = dados.get("itens") or []
@@ -200,16 +277,25 @@ def api_pedido():
     endereco = str(cliente.get("endereco", "")).strip()[:250]
     pagamento = cliente.get("pagamento")
     obs_geral = str(cliente.get("obs", "")).strip()[:300]
+    tipo = cliente.get("tipo") if cliente.get("tipo") in ("entrega", "retirada") else "entrega"
 
     loja = buscar_loja()
     if not loja["aberta"]:
         return erro("Estamos fechados no momento. " + (loja["mensagem"] or "Volte em breve!"))
     if not itens or not isinstance(itens, list) or len(itens) > 50:
         return erro("Seu carrinho está vazio.")
-    if not nome or not endereco:
+    if not nome or (tipo == "entrega" and not endereco):
         return erro("Informe seu nome e endereço de entrega.")
     if pagamento not in PAGAMENTOS:
         return erro("Escolha a forma de pagamento.")
+
+    entrega = buscar_entrega()
+    try:
+        taxa, bairro_nome = calcular_taxa(
+            entrega, tipo, cliente.get("bairro_id"), cliente.get("bairro")
+        )
+    except ValueError as e:
+        return erro(str(e))
 
     try:
         ids = list({int(i["produto_id"]) for i in itens})
@@ -224,7 +310,7 @@ def api_pedido():
     # (produto_id, ingrediente_id) -> dados do adicional
     mapa_adicionais = {(a["produto_id"], a["ingrediente_id"]): a for a in adicionais}
 
-    linhas, total = [], Decimal("0")
+    linhas, subtotal_itens = [], Decimal("0")
     for item in itens:
         try:
             pid = int(item["produto_id"])
@@ -249,7 +335,7 @@ def api_pedido():
             nomes_ad.append(ad["nome"])
 
         subtotal = unitario * qtd
-        total += subtotal
+        subtotal_itens += subtotal
         linha = f"• {qtd}x {produto['nome']}"
         if nomes_ad:
             linha += f" (+ {', '.join(nomes_ad)})"
@@ -258,15 +344,34 @@ def api_pedido():
             linha += f" — Obs: {obs_item}"
         linhas.append(f"{linha} = {brl(subtotal)}")
 
+    total = subtotal_itens + taxa
+    if tipo == "retirada":
+        destino = "*Retirada no balcão*"
+    elif bairro_nome:
+        destino = f"*Entrega:* {endereco} ({bairro_nome})"
+    else:
+        destino = f"*Entrega:* {endereco}"
     texto = "\n".join(
         [f"*Novo pedido — {NOME_LOJA}*", ""]
         + linhas
-        + ["", f"*Total: {brl(total)}*", f"Pagamento: {PAGAMENTOS[pagamento]}"]
+        + ["", f"Subtotal: {brl(subtotal_itens)}"]
+        + ([f"Taxa de entrega: {brl(taxa) if taxa else 'Grátis'}"] if tipo == "entrega" else [])
+        + [f"*Total: {brl(total)}*", f"Pagamento: {PAGAMENTOS[pagamento]}"]
         + ([f"Observações: {obs_geral}"] if obs_geral else [])
-        + ["", f"*Cliente:* {nome}", f"*Entrega:* {endereco}"]
+        + ["", f"*Cliente:* {nome}", destino]
     )
     url = f"https://wa.me/{WHATSAPP_LOJA}?text={urllib.parse.quote(texto)}"
-    return jsonify({"ok": True, "total": float(total), "url": url})
+    return jsonify(
+        {
+            "ok": True,
+            "subtotal": float(subtotal_itens),
+            "taxa": float(taxa),
+            "entrega_modo": entrega["modo"],
+            "bairro": bairro_nome,
+            "total": float(total),
+            "url": url,
+        }
+    )
 
 
 if __name__ == "__main__":
