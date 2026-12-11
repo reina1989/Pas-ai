@@ -4,16 +4,81 @@
 
 <h2 class="text-xl font-bold text-marca mb-1">🛵 Taxas de entrega (motoboy)</h2>
 <p class="text-sm text-gray-600 mb-4">
-  Valor cobrado por bairro. Mude o <strong>nome</strong> ou a <strong>taxa</strong> direto na tabela e clique em
-  <strong>Salvar</strong> na mesma linha. Use <strong>Pausar</strong> quando não estiver entregando em um bairro.
+  Primeiro escolha <strong>como a entrega é cobrada</strong>. No modo <strong>por bairro</strong>, mude o
+  <strong>nome</strong> ou a <strong>taxa</strong> direto na tabela e clique em <strong>Salvar</strong> na mesma
+  linha. Use <strong>Pausar</strong> quando não estiver entregando em um bairro.
 </p>
+
+<!-- Modo de entrega: escolha única -->
+<form method="post" action="{{ url_for('entregas_salvar') }}" class="bg-white rounded-2xl shadow p-4 mb-4">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <input type="hidden" name="voltar" value="{{ pagina_atual }}">
+  <h3 class="font-bold text-marca mb-2">Como a entrega é cobrada?</h3>
+  <p class="text-sm text-gray-600 mb-3">
+    Só um modo fica ligado por vez. Se <strong>Grátis</strong> ou <strong>Fixa</strong> estiver ligado,
+    o cliente não vê a lista de bairros no site.
+  </p>
+  {% if entrega.migracao_pendente %}
+  <p class="rounded-lg px-3 py-2 text-sm font-medium bg-yellow-50 border-l-8 border-yellow-500 mb-3">
+    <strong>Colunas não encontradas:</strong> neste banco faltam
+    <code>entrega_modo</code>/<code>taxa_fixa</code> em <code>configuracoes</code>.
+    Rode o arquivo <code>atualizacao_modo_entrega.sql</code> no SQL Editor do
+    Supabase para poder salvar o modo de entrega.
+  </p>
+  {% endif %}
+  <div class="grid gap-2 sm:grid-cols-3 mb-3">
+    <label class="border rounded-xl px-3 py-3 text-sm cursor-pointer {{ 'border-ouro bg-ouro-claro font-semibold' if entrega.modo == 'bairro' }}">
+      <input type="radio" name="entrega_modo" value="bairro" {{ 'checked' if entrega.modo == 'bairro' }}>
+      🛵 <strong>Por bairro</strong><br>
+      <span class="text-gray-600">Cada bairro tem sua taxa (tabela abaixo). O cliente escolhe o bairro.</span>
+    </label>
+    <label class="border rounded-xl px-3 py-3 text-sm cursor-pointer {{ 'border-ouro bg-ouro-claro font-semibold' if entrega.modo == 'gratis' }}">
+      <input type="radio" name="entrega_modo" value="gratis" {{ 'checked' if entrega.modo == 'gratis' }}>
+      🎉 <strong>Grátis</strong><br>
+      <span class="text-gray-600">Taxa de <strong>R$ 0,00</strong> para todo mundo. Sem escolha de bairro.</span>
+    </label>
+    <label class="border rounded-xl px-3 py-3 text-sm cursor-pointer {{ 'border-ouro bg-ouro-claro font-semibold' if entrega.modo == 'fixa' }}">
+      <input type="radio" name="entrega_modo" value="fixa" {{ 'checked' if entrega.modo == 'fixa' }}>
+      📌 <strong>Fixa</strong><br>
+      <span class="text-gray-600">Um valor único para todo mundo, sem escolha de bairro:</span><br>
+      <span class="font-semibold">R$</span>
+      <input id="taxa-fixa" name="taxa_fixa" inputmode="decimal" value="{{ entrega.taxa_fixa|virgula }}"
+             class="w-24 border rounded-lg px-2 py-1 mt-1 focus:outline-none focus:ring-2 focus:ring-ouro"
+             aria-label="Valor da taxa fixa em reais">
+    </label>
+  </div>
+  <button class="bg-marca hover:bg-marca-escuro text-white font-bold rounded-xl px-4 py-2 text-sm">Salvar modo de entrega</button>
+  <script>
+    // O campo do valor só faz sentido no modo Fixa. Quando desabilitado ele
+    // não é enviado, e o servidor mantém o valor que já estava guardado.
+    (function () {
+      var campo = document.getElementById('taxa-fixa');
+      function ajustar() {
+        var fixa = document.querySelector('input[name="entrega_modo"]:checked');
+        var ligada = fixa && fixa.value === 'fixa';
+        campo.disabled = !ligada;
+        campo.classList.toggle('opacity-50', !ligada);
+      }
+      document.querySelectorAll('input[name="entrega_modo"]').forEach(function (r) {
+        r.addEventListener('change', ajustar);
+      });
+      ajustar();
+    })();
+  </script>
+</form>
 
 {% if bairros is none %}
 <section class="rounded-2xl shadow p-4 bg-yellow-50 border-l-8 border-yellow-500 text-sm">
-  <strong>A tabela de taxas ainda não foi criada.</strong>
-  Rode o arquivo <code>atualizacao_taxas_entrega.sql</code> no SQL Editor do Supabase e recarregue esta página.
+  <strong>A tabela de bairros (<code>bairros_entrega</code>) ainda não foi criada ou não pôde ser lida.</strong>
+  Confira no Supabase e recarregue esta página.
 </section>
 {% else %}
+{% if entrega.modo != 'bairro' %}
+<p class="rounded-lg px-3 py-2 text-sm font-medium bg-ouro-claro mb-4">
+  O modo <strong>{{ 'Grátis' if entrega.modo == 'gratis' else 'Fixa' }}</strong> está ligado:
+  a tabela de bairros abaixo <strong>não aparece</strong> para o cliente agora, mas você pode continuar editando.
+</p>
+{% endif %}
 
 <!-- Resumo -->
 <div class="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">

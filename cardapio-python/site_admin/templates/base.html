@@ -33,6 +33,7 @@
       <nav class="flex items-center gap-4 text-sm font-semibold">
         <a href="{{ url_for('painel') }}" class="hover:text-ouro">🏠 Início</a>
         <a href="{{ url_for('ingredientes') }}" class="hover:text-ouro">🧂 Todos os ingredientes</a>
+        <a href="{{ url_for('entregas') }}" class="hover:text-ouro">🛵 Taxa de entrega</a>
         <form method="post" action="{{ url_for('logout') }}">
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
           <button class="underline hover:text-ouro">Sair</button>
