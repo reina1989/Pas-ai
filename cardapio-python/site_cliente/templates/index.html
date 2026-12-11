@@ -220,7 +220,7 @@ function render(){
   $('#info').innerHTML=`<div class="ic"><span class="ico">🛵</span><div><b>Entrega</b><small>${txtEntrega}</small></div></div>
    <div class="ic"><span class="ico">🏪</span><div><b>Retirada</b><small>${esc(cfg.endereco_loja||'No balcão')}</small></div></div>`;
   const whatsLoja=cfg.whatsapp||(window.PASCAI&&PASCAI.whatsapp)||'';
-  $('#ft').innerHTML=`<img src="${LOGO}" alt=""><div><b style="color:#fff">{{ nome_loja|default('Pasçaí')|e }}</b></div>${cfg.endereco_loja?`<div>${esc(cfg.endereco_loja)}</div>`:''}${whatsLoja?`<div><a href="https://wa.me/${esc(String(whatsLoja).replace(/\D/g,''))}" target="_blank" rel="noopener">Falar no WhatsApp</a></div>`:''}`;
+  $('#ft').innerHTML=`<img src="${LOGO}" alt=""><div><b style="color:#fff">{{ nome_loja|default('Pasçaí')|e }}</b></div>${whatsLoja?`<div><a href="https://wa.me/${esc(String(whatsLoja).replace(/\D/g,''))}" target="_blank" rel="noopener">Falar no WhatsApp</a></div>`:''}<div><a href="https://www.google.com/maps/search/?api=1&query=-22.22731,-45.7161" target="_blank" rel="noopener">📍 Rua Trinta e Dois, nº 70 – Pedro Sancho Vilela, Santa Rita do Sapucaí/MG</a></div>`;
   const n=cart.reduce((s,i)=>s+i.qtd,0),fab=$('#fab');
   fab.style.display=n?'flex':'none';
   fab.innerHTML=`<span class="cnt">${n}</span><span>Ver carrinho</span><b>${brl(sub())}</b>`;
