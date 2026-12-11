@@ -158,12 +158,23 @@ const sb=supabase.createClient(configurado?SUPABASE_URL:'https://x.supabase.co',
 const brl=n=>Number(n||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
 const LOGO={{ url_for('static', filename='logo.png')|tojson }};
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-let cfg={loja_aberta:false},cats=[],prods=[],adds=[],cart=[],user=null,catAtual=null,etapa='lista',ultimo=null,tipo='entrega',busca='';
+let cfg={loja_aberta:false},cats=[],prods=[],adds=[],cart=[],user=null,catAtual=null,etapa='lista',ultimo=null,tipo='entrega',busca='',bairros=[],bairroSel='';
 try{cart=JSON.parse(localStorage.getItem('pascai_cart')||'[]')}catch(e){cart=[]}
 const IG='<svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.1C12.4 13.6 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.2 5.5-4.7 7.2l7.5 5.8c4.4-4.1 7-10.1 7-17.5z"/><path fill="#FBBC05" d="M10.5 28.7a14.5 14.5 0 010-9.4l-7.9-6.1a24 24 0 000 21.6l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.5-5.8c-2.1 1.4-4.9 2.3-8.4 2.3-6.3 0-11.6-4.1-13.5-9.8l-7.9 6.1C6.5 42.6 14.6 48 24 48z"/></svg>';
 function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>t.classList.remove('on'),1800)}
 const aberta=()=>cfg.loja_aberta===true;
-const taxa=()=>tipo==='entrega'?Number(cfg.taxa_entrega||0):0;
+/* Modo de entrega definido no admin (configuracoes.entrega_modo, coluna
+   que já existe no banco real):
+   'bairro' = taxa do bairro escolhido | 'gratis' = R$ 0 | 'fixa' = taxa_fixa.
+   Se as colunas faltarem em outro ambiente, vale o modo 'bairro' e a
+   taxa_entrega existente como valor inicial da fixa. */
+const modoEntrega=()=>['bairro','gratis','fixa'].includes(cfg.entrega_modo)?cfg.entrega_modo:'bairro';
+const taxaFixa=()=>Number(cfg.taxa_fixa??cfg.taxa_entrega??0);
+const bairroEscolhido=()=>bairros.find(b=>String(b.id)===String(bairroSel))||null;
+const faltaBairro=()=>tipo==='entrega'&&modoEntrega()==='bairro'&&!bairroEscolhido();
+const taxa=()=>{if(tipo!=='entrega')return 0;const m=modoEntrega();
+  if(m==='gratis')return 0;if(m==='fixa')return taxaFixa();
+  const b=bairroEscolhido();return b?Number(b.taxa||0):0};
 const addsDe=pid=>adds.filter(a=>a.produto_id===pid&&a.disponivel!==false);
 const unit=i=>i.base+i.extras.reduce((s,id)=>s+Number((addsDe(i.pid).find(a=>a.id===id)||{}).preco||0),0);
 const sub=()=>cart.reduce((s,i)=>s+unit(i)*i.qtd,0);
@@ -171,17 +182,21 @@ const extrasTxt=i=>i.extras.map(id=>(addsDe(i.pid).find(a=>a.id===id)||{}).nome)
 
 async function load(){
   if(!configurado){$('#pillTxt').textContent='Falta configurar';$('#grid').innerHTML='<div class="empty">Falta preencher o endereço e a chave do Supabase no arquivo static/config.js.</div>';return}
-  const [c,p,a,g]=await Promise.all([
+  const [c,p,a,g,b]=await Promise.all([
     sb.from('categorias').select('*').order('ordem_exibicao'),
     sb.from('vw_cardapio').select('*').eq('ativo',true).order('nome'),
     sb.from('vw_adicionais').select('*'),
-    sb.from('configuracoes').select('*').order('id').limit(1).maybeSingle()]);
+    sb.from('configuracoes').select('*').order('id').limit(1).maybeSingle(),
+    sb.from('bairros_entrega').select('id,nome,taxa').eq('ativo',true).order('nome')]);
   const falha=[c,p,g].find(r=>r.error);
   if(a.error)console.error('vw_adicionais:',a.error);
+  if(b.error)console.error('bairros_entrega:',b.error);
   if(falha){console.error(falha.error);$('#pillTxt').textContent='Erro ao carregar';$('#grid').innerHTML='<div class="empty">Não foi possível carregar o cardápio.<br><small>'+esc(falha.error.message)+'</small></div>';return}
   cats=c.data||[];prods=p.data||[];
   adds=(a.data||[]).map(x=>({id:x.ingrediente_id,produto_id:x.produto_id,nome:x.nome,preco:x.preco_adicional,disponivel:x.disponivel}));
   cfg=g.data||{loja_aberta:false};
+  bairros=b.data||[];
+  if(bairroSel&&!bairroEscolhido())bairroSel='';
   if(!catAtual&&cats[0])catAtual=cats[0].id;
   render();
 }
@@ -201,9 +216,11 @@ function render(){
     <div class="cb"><h3>${esc(p.nome)}</h3><p>${esc(p.descricao)}</p>
     <div class="rod"><span class="sub">${addsDe(p.id).length?'Personalize com adicionais':''}</span>${off?'':'<span class="mais" aria-hidden="true">+</span>'}</div></div></button>`};
   $('#grid').innerHTML=lista.length?`<h2 class="sec">${q?'Resultados da busca':(cat?(cat.emoji?esc(cat.emoji)+' ':'')+esc(cat.nome):'Cardápio')}<small>${lista.length} ${lista.length===1?'item':'itens'}</small></h2>`+lista.map(cartao).join(''):'<div class="empty">Nenhum item encontrado.</div>';
-  $('#info').innerHTML=`<div class="ic"><span class="ico">🛵</span><div><b>Entrega</b><small>${Number(cfg.taxa_entrega||0)?'Taxa '+brl(cfg.taxa_entrega):'Sem taxa de entrega'}</small></div></div>
+  const txtEntrega=modoEntrega()==='gratis'?'Entrega grátis':modoEntrega()==='fixa'?'Taxa fixa '+brl(taxaFixa()):'Taxa conforme o bairro';
+  $('#info').innerHTML=`<div class="ic"><span class="ico">🛵</span><div><b>Entrega</b><small>${txtEntrega}</small></div></div>
    <div class="ic"><span class="ico">🏪</span><div><b>Retirada</b><small>${esc(cfg.endereco_loja||'No balcão')}</small></div></div>`;
-  $('#ft').innerHTML=`<img src="${LOGO}" alt=""><div><b style="color:#fff">{{ nome_loja|default('Pasçaí')|e }}</b></div>${cfg.endereco_loja?`<div>${esc(cfg.endereco_loja)}</div>`:''}${cfg.whatsapp?`<div><a href="https://wa.me/${esc(String(cfg.whatsapp).replace(/\D/g,''))}" target="_blank" rel="noopener">Falar no WhatsApp</a></div>`:''}`;
+  const whatsLoja=cfg.whatsapp||(window.PASCAI&&PASCAI.whatsapp)||'';
+  $('#ft').innerHTML=`<img src="${LOGO}" alt=""><div><b style="color:#fff">{{ nome_loja|default('Pasçaí')|e }}</b></div>${cfg.endereco_loja?`<div>${esc(cfg.endereco_loja)}</div>`:''}${whatsLoja?`<div><a href="https://wa.me/${esc(String(whatsLoja).replace(/\D/g,''))}" target="_blank" rel="noopener">Falar no WhatsApp</a></div>`:''}`;
   const n=cart.reduce((s,i)=>s+i.qtd,0),fab=$('#fab');
   fab.style.display=n?'flex':'none';
   fab.innerHTML=`<span class="cnt">${n}</span><span>Ver carrinho</span><b>${brl(sub())}</b>`;
@@ -270,7 +287,11 @@ function renderCheckout(){
   <label class="fld">Telefone (WhatsApp)<input name="tel" type="tel" required value="${esc(m.telefone||user.phone||'')}" placeholder="(00) 90000-0000"></label>
   <div id="endBox" style="display:grid;gap:14px">
    <div class="g3"><label class="fld">Rua<input name="rua" value="${esc(m.rua||'')}"></label><label class="fld">Número<input name="numero" value="${esc(m.numero||'')}"></label></div>
-   <label class="fld">Bairro<input name="bairro" value="${esc(m.bairro||'')}"></label></div>
+   <label class="fld" id="bairroSelBox">Bairro<select name="bairro_id" id="bairroSel">
+     <option value="">Selecione o bairro…</option>
+     ${bairros.map(b=>`<option value="${b.id}" ${String(b.id)===String(bairroSel)?'selected':''}>${esc(b.nome)} — ${Number(b.taxa)?brl(b.taxa):'Grátis'}</option>`).join('')}
+   </select></label>
+   <label class="fld" id="bairroTxtBox">Bairro<input name="bairro" value="${esc(m.bairro||'')}"></label></div>
   <div id="retBox" class="sep" style="display:none">Retire no balcão${cfg.endereco_loja?': '+esc(cfg.endereco_loja):''}.</div>
   <label class="fld">Pagamento<select name="pag"><option>Pix</option><option>Cartão (na entrega/retirada)</option><option>Dinheiro</option></select></label>
   <label class="fld" id="trocoBox" style="display:none">Troco para quanto?<input name="troco" placeholder="Ex.: R$ 50"></label>
@@ -278,24 +299,52 @@ function renderCheckout(){
   <div class="err" id="e"></div>
   <button class="btn big" id="env">Enviar pedido</button></form>`;
   const f=$('#f');
-  const upd=()=>{tipo=f.tipo.value;const ent=tipo==='entrega';
+  const upd=()=>{tipo=f.tipo.value;const ent=tipo==='entrega';const modo=modoEntrega();
+    bairroSel=f.bairro_id.value;
     $('#endBox').style.display=ent?'grid':'none';$('#retBox').style.display=ent?'none':'block';
-    ['rua','numero','bairro'].forEach(n=>f[n].required=ent);
+    /* Seletor de bairro SÓ no modo 'bairro'. Em 'grátis'/'fixa' (e na
+       retirada) ele some e fica só o campo de texto do endereço. */
+    const usaSeletor=ent&&modo==='bairro';
+    $('#bairroSelBox').style.display=usaSeletor?'grid':'none';
+    $('#bairroTxtBox').style.display=usaSeletor?'none':'grid';
+    f.bairro_id.required=usaSeletor;f.bairro_id.disabled=!usaSeletor;
+    f.bairro.required=ent&&!usaSeletor;f.bairro.disabled=usaSeletor;
+    ['rua','numero'].forEach(n=>f[n].required=ent);
     $('#trocoBox').style.display=f.pag.value==='Dinheiro'?'grid':'none';
-    $('#res').innerHTML=`<div class="row"><span>Subtotal</span><span>${brl(sub())}</span></div>${ent?`<div class="row"><span>Taxa de entrega</span><span>${taxa()?brl(taxa()):'Grátis'}</span></div>`:''}<div class="row"><b>Total</b><span class="total">${brl(sub()+taxa())}</span></div>`};
+    const falta=faltaBairro();
+    const rotuloTaxa=modo==='gratis'?'Taxa de entrega (grátis)':modo==='fixa'?'Taxa de entrega (fixa)':bairroEscolhido()?'Taxa de entrega ('+esc(bairroEscolhido().nome)+')':'Taxa de entrega';
+    $('#res').innerHTML=`<div class="row"><span>Subtotal</span><span>${brl(sub())}</span></div>${ent?`<div class="row"><span>${rotuloTaxa}</span><span>${falta?'Selecione o bairro':taxa()?brl(taxa()):'Grátis'}</span></div>`:''}<div class="row"><b>Total</b><span class="total">${brl(sub()+taxa())}</span></div>`;
+    $('#e').textContent=falta?'Selecione o bairro para ver a taxa de entrega e finalizar.':'';
+    $('#env').disabled=falta;};
   f.onchange=upd;upd();
   f.onsubmit=async ev=>{ev.preventDefault();$('#env').disabled=true;$('#e').textContent='';
-    const {data:g}=await sb.from('configuracoes').select('*').order('id').limit(1).maybeSingle();
-    cfg=g||cfg;
+    /* Relê a configuração e os bairros na hora de enviar: se o admin trocou
+       o modo de entrega com a tela aberta, vale o modo novo. */
+    const [{data:g},{data:bs}]=await Promise.all([
+      sb.from('configuracoes').select('*').order('id').limit(1).maybeSingle(),
+      sb.from('bairros_entrega').select('id,nome,taxa').eq('ativo',true).order('nome')]);
+    cfg=g||cfg;if(bs)bairros=bs;
     if(!aberta()){etapa='lista';render();renderCart();return}
     const ent=tipo==='entrega';
+    if(faltaBairro()){upd();return}
+    const bairroNome=ent?(modoEntrega()==='bairro'?bairroEscolhido().nome:f.bairro.value.trim()):'';
     const itens=cart.map(i=>({nome:i.nome,qtd:i.qtd,adicionais:extrasTxt(i),obs:i.obs,subtotal:unit(i)*i.qtd}));
-    const end=ent?`${f.rua.value}, ${f.numero.value} - ${f.bairro.value}`:'Retirada no balcão';
-    const ped={nome:f.nome.value,telefone:f.tel.value,endereco:end,tipo,taxa:taxa(),pagamento:f.pag.value,troco:f.pag.value==='Dinheiro'?(f.troco.value||null):null,itens,total:sub()+taxa()};
-    const {data,error}=await sb.from('pedidos').insert(ped).select().single();
-    if(error){$('#e').textContent='Não foi possível enviar. A loja pode ter fechado — tente novamente.';$('#env').disabled=false;return}
+    const end=ent?`${f.rua.value}, ${f.numero.value} - ${bairroNome}`:'Retirada no balcão';
+    const troco=f.pag.value==='Dinheiro'?(f.troco.value.trim()||null):null;
+    const ped={nome:f.nome.value,telefone:f.tel.value,endereco:end,tipo,bairro:bairroNome,taxa:taxa(),pagamento:f.pag.value,troco,itens,subtotal:sub(),total:sub()+taxa()};
+    /* Linha gravada em pedidos: somente colunas reais da tabela
+       (conferidas em Database > Tables em 11/12/2026), preservando os
+       campos que o insert original já enviava corretamente e somando
+       user_id (id do usuário logado, exigido pela política de INSERT:
+       user_id = auth.uid() e loja aberta) e status='novo'. O bairro vai
+       dentro de endereco; subtotal/bairro ficam só no resumo local. */
+    const linha={user_id:user?user.id:null,nome:ped.nome,telefone:ped.telefone,
+      endereco:end,tipo,taxa:ped.taxa,pagamento:ped.pagamento,troco,
+      itens,total:ped.total,status:'novo'};
+    const {data,error}=await sb.from('pedidos').insert(linha).select().single();
+    if(error){console.error('pedidos:',error);$('#e').textContent='Não foi possível enviar. A loja pode ter fechado — tente novamente.';$('#env').disabled=false;return}
     const meta={full_name:ped.nome,telefone:ped.telefone};
-    if(ent)Object.assign(meta,{rua:f.rua.value,numero:f.numero.value,bairro:f.bairro.value});
+    if(ent)Object.assign(meta,{rua:f.rua.value,numero:f.numero.value,bairro:bairroNome});
     sb.auth.updateUser({data:meta});
     ultimo={...ped,id:data.id};cart=[];render();renderOk();
   };
@@ -303,10 +352,12 @@ function renderCheckout(){
 function renderOk(){
   etapa='ok';const p=ultimo;
   const linhas=[`Olá! Pedido #${p.id} - Pasçaí`,...p.itens.map(i=>`${i.qtd}x ${i.nome}${i.adicionais.length?' ('+i.adicionais.join(', ')+')':''}${i.obs?' - '+i.obs:''}`),
-    `${p.tipo==='entrega'?'Entrega: '+p.endereco:'Retirada no balcão'}`,`Total: ${brl(p.total)} | ${p.pagamento}${p.troco?' (troco p/ '+p.troco+')':''}`,`Cliente: ${p.nome} - ${p.telefone}`];
+    `${p.tipo==='entrega'?'Entrega: '+p.endereco:'Retirada no balcão'}`,
+    ...(p.tipo==='entrega'?[`Taxa de entrega: ${p.taxa?brl(p.taxa):'Grátis'}`]:[]),
+    `Total: ${brl(p.total)} | ${p.pagamento}${p.troco?' (troco p/ '+p.troco+')':''}`,`Cliente: ${p.nome} - ${p.telefone}`];
   $('#dlg').innerHTML=`<div class="dh"><h2>Pedido #${p.id} recebido!</h2><button class="x" aria-label="Fechar" data-fechar>×</button></div>
   <div class="db"><p style="margin:0">Já avisamos a loja. Para agilizar, envie o resumo pelo WhatsApp.</p>
-  <a class="btn big" target="_blank" rel="noopener" href="https://wa.me/${esc((cfg.whatsapp||'').replace(/\D/g,''))}?text=${encodeURIComponent(linhas.join('\n'))}">Enviar resumo no WhatsApp</a></div>`;
+  <a class="btn big" target="_blank" rel="noopener" href="https://wa.me/${esc(String(cfg.whatsapp||(window.PASCAI&&PASCAI.whatsapp)||'').replace(/\D/g,''))}?text=${encodeURIComponent(linhas.join('\n'))}">Enviar resumo no WhatsApp</a></div>`;
 }
 
 /* ---------- Login e cadastro ---------- */
@@ -370,6 +421,7 @@ sb.auth.onAuthStateChange((_ev,s)=>{
 });
 sb.channel('loja')
   .on('postgres_changes',{event:'*',schema:'public',table:'configuracoes'},load)
+  .on('postgres_changes',{event:'*',schema:'public',table:'bairros_entrega'},load)
   .on('postgres_changes',{event:'*',schema:'public',table:'produtos'},load)
   .subscribe();
 setInterval(load,60000);
