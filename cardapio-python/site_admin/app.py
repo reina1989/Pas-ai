@@ -230,7 +230,17 @@ def conferir_csrf():
         esperado = session.get("csrf_token")
         recebido = request.form.get("csrf_token", "")
         if not esperado or not secrets.compare_digest(esperado, recebido):
-            abort(400, "Formulário inválido. Volte e tente de novo.")
+            # Formulário vencido (página antiga em cache, sessão trocada no
+            # logout etc.): gera um token novo e volta para a tela com um
+            # formulário válido, em vez de mostrar erro 400 sem saída.
+            session["csrf_token"] = secrets.token_hex(16)
+            flash("O formulário expirou. Tente de novo.", "erro")
+            if request.path == url_for("login"):
+                return redirect(url_for("login"))
+            destino = request.referrer or ""
+            if destino.startswith(request.host_url):
+                return redirect(destino)
+            return redirect(url_for("painel"))
 
 
 @app.context_processor
