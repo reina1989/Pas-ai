@@ -8,6 +8,7 @@ O que dá para fazer aqui:
     e alterar o preço de cada adicional
   * Cadastrar, editar e excluir produtos e ingredientes
   * ABRIR / FECHAR a loja (aparece no site do cliente e bloqueia pedidos)
+  * Definir a TAXA DE ENTREGA: por bairro, grátis ou fixa (valor único)
 
 Como a segurança funciona (explicação simples):
   * O dono entra com e-mail e senha (Supabase Auth).
@@ -66,7 +67,7 @@ app.jinja_loader = jinja2.FileSystemLoader([PASTA_TEMPLATES, BASE_DIR])
 
 # Arquivos permitidos quando estiverem soltos ao lado do app.py (nunca expõe o resto da pasta)
 ESTATICOS_SOLTOS = {"logo.png"}
-TEMPLATES_NECESSARIOS = ["base.html", "_loja.html", "login.html", "painel.html", "categoria.html", "produto_form.html", "ingredientes.html"]
+TEMPLATES_NECESSARIOS = ["base.html", "_loja.html", "login.html", "painel.html", "categoria.html", "produto_form.html", "ingredientes.html", "entregas.html"]
 
 
 @app.get("/static/<path:filename>", endpoint="static")
@@ -342,6 +343,161 @@ def loja_alternar():
     ).execute()
     flash("Loja ABERTA. Os clientes já podem pedir." if aberta else "Loja FECHADA. Os pedidos estão bloqueados.", "ok")
     return voltar(url_for("painel"))
+
+
+# =====================================================================
+# TAXA DE ENTREGA: por bairro, grátis ou fixa
+# =====================================================================
+# O modo fica em configuracoes.entrega_modo ('bairro', 'gratis' ou 'fixa')
+# e o valor da fixa em configuracoes.taxa_fixa. As duas colunas JÁ EXISTEM
+# no banco real (conferido em Database > Tables em 11/12/2026; linha id=1
+# com entrega_modo='bairro' e taxa_fixa=0). O arquivo
+# atualizacao_modo_entrega.sql é só uma garantia idempotente para outro
+# ambiente onde elas faltem; nesse caso o código usa o modo 'bairro' e a
+# taxa_entrega existente como valor inicial da fixa, para a tela não quebrar.
+MODOS_ENTREGA = {"bairro", "gratis", "fixa"}
+
+
+def buscar_entrega_modo(bd) -> dict:
+    """Lê o modo de entrega atual, com reserva se as colunas ainda não existem."""
+    try:
+        linhas = bd.table("configuracoes").select("*").eq("id", 1).execute().data
+    except APIError:
+        linhas = []
+    cfg = linhas[0] if linhas else {}
+    modo = cfg.get("entrega_modo")
+    fixa = cfg.get("taxa_fixa")
+    if fixa is None:
+        fixa = cfg.get("taxa_entrega") or 0
+    return {
+        "modo": modo if modo in MODOS_ENTREGA else "bairro",
+        "taxa_fixa": float(fixa),
+        # True quando o SQL de atualização ainda não foi rodado no Supabase
+        "migracao_pendente": "entrega_modo" not in cfg or "taxa_fixa" not in cfg,
+    }
+
+
+@app.get("/entregas")
+@login_obrigatorio
+def entregas():
+    """Tela da taxa de entrega: modo (bairro/grátis/fixa) e tabela de bairros."""
+    bd = banco()
+    try:
+        bairros = bd.table("bairros_entrega").select("*").order("nome").execute().data
+    except APIError:
+        bairros = None  # tabela ainda não criada: a tela mostra o aviso
+    resumo = {"total": 0, "ativos": 0, "menor": None, "maior": None}
+    if bairros:
+        taxas_ativas = [float(b["taxa"]) for b in bairros if b["ativo"]]
+        resumo = {
+            "total": len(bairros),
+            "ativos": len(taxas_ativas),
+            "menor": min(taxas_ativas) if taxas_ativas else None,
+            "maior": max(taxas_ativas) if taxas_ativas else None,
+        }
+    return render_template(
+        "entregas.html", bairros=bairros, resumo=resumo, entrega=buscar_entrega_modo(bd)
+    )
+
+
+@app.post("/entregas/salvar")
+@login_obrigatorio
+def entregas_salvar():
+    """Salva o modo de entrega escolhido e o valor da taxa fixa."""
+    bd = banco()
+    modo = request.form.get("entrega_modo", "")
+    if modo not in MODOS_ENTREGA:
+        flash("Escolha um modo de entrega válido.", "erro")
+        return voltar(url_for("entregas"))
+    try:
+        texto_fixa = request.form.get("taxa_fixa")
+        if texto_fixa is None or texto_fixa.strip() == "":
+            # Campo desabilitado na tela (modo diferente de 'fixa'):
+            # mantém o valor que já estava guardado.
+            taxa_fixa = buscar_entrega_modo(bd)["taxa_fixa"]
+        else:
+            taxa_fixa = ler_preco(texto_fixa)  # aceita vírgula: '10,00'
+    except ValueError as e:
+        flash(str(e), "erro")
+        return voltar(url_for("entregas"))
+    dados = {
+        "entrega_modo": modo,
+        "taxa_fixa": taxa_fixa,
+        "atualizado_em": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+    }
+    # Mantém configuracoes.taxa_entrega (coluna antiga, ainda lida por
+    # código legado) em sincronia: fixa -> valor da fixa; grátis -> 0.
+    # No modo 'bairro' ela não é forçada, pois a taxa varia por bairro.
+    if modo == "fixa":
+        dados["taxa_entrega"] = taxa_fixa
+    elif modo == "gratis":
+        dados["taxa_entrega"] = 0
+    try:
+        bd.table("configuracoes").update(dados).eq("id", 1).execute()
+    except APIError:
+        flash(
+            "Não foi possível salvar. Confira se as colunas entrega_modo e "
+            "taxa_fixa existem em configuracoes (o arquivo "
+            "atualizacao_modo_entrega.sql as cria se faltarem).",
+            "erro",
+        )
+        return voltar(url_for("entregas"))
+    nomes = {"bairro": "por bairro", "gratis": "GRÁTIS", "fixa": "FIXA"}
+    flash(f"Entrega {nomes[modo]} ativada. Já vale no site do cliente.", "ok")
+    return voltar(url_for("entregas"))
+
+
+def _dados_bairro() -> dict:
+    """Valida nome e taxa de bairro vindos do formulário."""
+    nome = request.form.get("nome", "").strip()
+    if not nome:
+        raise ValueError("Informe o nome do bairro.")
+    return {"nome": nome[:80], "taxa": ler_preco(request.form.get("taxa", ""))}
+
+
+@app.post("/entregas/novo")
+@login_obrigatorio
+def entrega_nova():
+    try:
+        dados = _dados_bairro()
+    except ValueError as e:
+        flash(str(e), "erro")
+        return voltar(url_for("entregas"))
+    dados["ativo"] = True
+    banco().table("bairros_entrega").insert(dados).execute()
+    flash("Bairro adicionado à tabela de entrega.", "ok")
+    return voltar(url_for("entregas"))
+
+
+@app.post("/entregas/<int:bairro_id>/editar")
+@login_obrigatorio
+def entrega_editar(bairro_id):
+    try:
+        dados = _dados_bairro()
+    except ValueError as e:
+        flash(str(e), "erro")
+        return voltar(url_for("entregas"))
+    banco().table("bairros_entrega").update(dados).eq("id", bairro_id).execute()
+    flash("Bairro atualizado.", "ok")
+    return voltar(url_for("entregas"))
+
+
+@app.post("/entregas/<int:bairro_id>/ativo")
+@login_obrigatorio
+def entrega_ativo(bairro_id):
+    """Pausa ou reativa a entrega em um bairro (some da lista do cliente)."""
+    ativo = request.form.get("ativo") == "1"
+    banco().table("bairros_entrega").update({"ativo": ativo}).eq("id", bairro_id).execute()
+    flash("Entrega reativada neste bairro." if ativo else "Entrega pausada neste bairro.", "ok")
+    return voltar(url_for("entregas"))
+
+
+@app.post("/entregas/<int:bairro_id>/excluir")
+@login_obrigatorio
+def entrega_excluir(bairro_id):
+    banco().table("bairros_entrega").delete().eq("id", bairro_id).execute()
+    flash("Bairro excluído da tabela de entrega.", "ok")
+    return voltar(url_for("entregas"))
 
 
 # =====================================================================
