@@ -17,6 +17,22 @@
       } } }
     }
   </script>
+  <style>
+    /* Responsivo: adapta o painel ao tamanho de cada celular */
+    img{max-width:100%}
+    table{display:block;overflow-x:auto;-webkit-overflow-scrolling:touch}
+    @media (max-width:720px){
+      header nav{font-size:13px;gap:10px;flex-wrap:wrap}
+      main{padding:12px}
+      input,select,textarea{font-size:16px;min-height:44px}
+      button,a{min-height:40px}
+      h1{font-size:24px}
+    }
+    @media (max-width:480px){
+      header .max-w-5xl{justify-content:center;text-align:center}
+      header nav{justify-content:center;width:100%}
+    }
+  </style>
 </head>
 <body class="bg-creme text-gray-800">
 
