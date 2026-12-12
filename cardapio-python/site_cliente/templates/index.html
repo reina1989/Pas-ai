@@ -171,7 +171,7 @@ const aberta=()=>cfg.loja_aberta===true;
 const modoEntrega=()=>['bairro','gratis','fixa'].includes(cfg.entrega_modo)?cfg.entrega_modo:'bairro';
 const taxaFixa=()=>Number(cfg.taxa_fixa??cfg.taxa_entrega??0);
 const bairroEscolhido=()=>bairros.find(b=>String(b.id)===String(bairroSel))||null;
-const faltaBairro=()=>tipo==='entrega'&&modoEntrega()==='bairro'&&!bairroEscolhido();
+const faltaBairro=()=>tipo==='entrega'&&bairros.length>0&&!bairroEscolhido();
 const taxa=()=>{if(tipo!=='entrega')return 0;const m=modoEntrega();
   if(m==='gratis')return 0;if(m==='fixa')return taxaFixa();
   const b=bairroEscolhido();return b?Number(b.taxa||0):0};
@@ -289,7 +289,7 @@ function renderCheckout(){
    <div class="g3"><label class="fld">Rua<input name="rua" value="${esc(m.rua||'')}"></label><label class="fld">Número<input name="numero" value="${esc(m.numero||'')}"></label></div>
    <label class="fld" id="bairroSelBox">Bairro<select name="bairro_id" id="bairroSel">
      <option value="">Selecione o bairro…</option>
-     ${bairros.map(b=>`<option value="${b.id}" ${String(b.id)===String(bairroSel)?'selected':''}>${esc(b.nome)} — ${Number(b.taxa)?brl(b.taxa):'Grátis'}</option>`).join('')}
+     ${bairros.map(b=>`<option value="${b.id}" ${String(b.id)===String(bairroSel)?'selected':''}>${esc(b.nome)} — ${modoEntrega()==='gratis'?'Grátis':modoEntrega()==='fixa'?brl(taxaFixa()):Number(b.taxa)?brl(b.taxa):'Grátis'}</option>`).join('')}
    </select></label>
    <label class="fld" id="bairroTxtBox">Bairro<input name="bairro" value="${esc(m.bairro||'')}"></label></div>
   <div id="retBox" class="sep" style="display:none">Retire no balcão${cfg.endereco_loja?': '+esc(cfg.endereco_loja):''}.</div>
@@ -302,9 +302,10 @@ function renderCheckout(){
   const upd=()=>{tipo=f.tipo.value;const ent=tipo==='entrega';const modo=modoEntrega();
     bairroSel=f.bairro_id.value;
     $('#endBox').style.display=ent?'grid':'none';$('#retBox').style.display=ent?'none':'block';
-    /* Seletor de bairro SÓ no modo 'bairro'. Em 'grátis'/'fixa' (e na
-       retirada) ele some e fica só o campo de texto do endereço. */
-    const usaSeletor=ent&&modo==='bairro';
+    /* Seletor de bairro em todos os modos de entrega: em 'grátis'/'fixa'
+       os bairros aparecem com o valor dessas taxas; em 'bairro', com a
+       taxa de cada bairro. Na retirada, some. */
+    const usaSeletor=ent&&bairros.length>0;
     $('#bairroSelBox').style.display=usaSeletor?'grid':'none';
     $('#bairroTxtBox').style.display=usaSeletor?'none':'grid';
     f.bairro_id.required=usaSeletor;f.bairro_id.disabled=!usaSeletor;
@@ -327,7 +328,7 @@ function renderCheckout(){
     if(!aberta()){etapa='lista';render();renderCart();return}
     const ent=tipo==='entrega';
     if(faltaBairro()){upd();return}
-    const bairroNome=ent?(modoEntrega()==='bairro'?bairroEscolhido().nome:f.bairro.value.trim()):'';
+    const bairroNome=ent?(bairroEscolhido()?bairroEscolhido().nome:f.bairro.value.trim()):'';
     const itens=cart.map(i=>({nome:i.nome,qtd:i.qtd,adicionais:extrasTxt(i),obs:i.obs,subtotal:unit(i)*i.qtd}));
     const end=ent?`${f.rua.value}, ${f.numero.value} - ${bairroNome}`:'Retirada no balcão';
     const troco=f.pag.value==='Dinheiro'?(f.troco.value.trim()||null):null;
